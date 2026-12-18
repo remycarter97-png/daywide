@@ -1,0 +1,9 @@
+{
+  "name": "daywide",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A personal Google Calendar app you can install on your phone.",
+  "scripts": { "dev": "node dev-server.js", "test": "node --test tests/" },
+  "engines": { "node": "22.x" }
+}
