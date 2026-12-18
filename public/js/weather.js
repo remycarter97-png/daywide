@@ -12,7 +12,7 @@ export async function findPlace(name) {
   const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=5&name=${encodeURIComponent(name)}`);
   if (!r.ok) throw new Error('search failed');
   return ((await r.json()).results || []).map((p) => ({
-    lat: +p.latitude.toFixed(2), lon: +p.longitude.toFixed(2), name: [p.name, p.admin1 || p.country].filter(Boolean).join(', '),
+    lat: +p.latitude.toFixed(2), lon: +p.longitude.toFixed(2), name: [p.name, p.admin1 || p.country].filter(Boolean).join(', '), label: [p.name, p.admin1, p.country].filter(Boolean).join(', '),
   }));
 }
 
@@ -22,9 +22,9 @@ export const herePlace = () => new Promise((ok, no) => navigator.geolocation
 
 export async function loadWeather(place, unit) {
   const id = `2,${place.lat},${place.lon},${unit}`, us = unit === 'fahrenheit';
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem('dw-weather')); } catch { /* ignore */ }
-  if (saved?.id !== id) saved = null;
+  let store = {};
+  try { store = JSON.parse(localStorage.getItem('dw-forecasts')) || {}; } catch { /* ignore */ }
+  const saved = store[id];
   if (saved && Date.now() - saved.at < 36e5) return saved.days;
   const q = new URLSearchParams({
     latitude: place.lat, longitude: place.lon, timezone: 'auto', forecast_days: 16, past_days: 6, temperature_unit: unit, wind_speed_unit: us ? 'mph' : 'kmh', precipitation_unit: us ? 'inch' : 'mm',
@@ -34,7 +34,7 @@ export async function loadWeather(place, unit) {
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`);
     if (!r.ok) throw new Error('forecast failed');
-    const { daily: d, hourly: h, daily_units: units } = await r.json();
+    const { daily: d, hourly: h, daily_units: units, utc_offset_seconds: offset = 0 } = await r.json();
     const snowIn = us && units?.snowfall_sum === 'cm' ? 1 / 2.54 : 1;
     const mins = (iso) => +iso.slice(11, 13) * 60 + +iso.slice(14, 16);
     const days = {};
@@ -44,7 +44,7 @@ export async function loadWeather(place, unit) {
       const cut = (name) => h[name].slice(i * 24, i * 24 + 24), hum = cut('relative_humidity_2m').filter((v) => v != null);
       const code = cut('weather_code'), feels = cut('apparent_temperature'), rainH = cut('precipitation_probability'), windH = cut('wind_speed_10m'), light = cut('is_day');
       days[k] = {
-        us, feelsHi: d.apparent_temperature_max[i], feelsLo: d.apparent_temperature_min[i], wet: d.precipitation_sum[i], snow: (d.snowfall_sum[i] || 0) * snowIn,
+        us, offset, feelsHi: d.apparent_temperature_max[i], feelsLo: d.apparent_temperature_min[i], wet: d.precipitation_sum[i], snow: (d.snowfall_sum[i] || 0) * snowIn,
         wind: d.wind_speed_10m_max[i], gust: d.wind_gusts_10m_max[i], from: d.wind_direction_10m_dominant[i] == null ? '' : POINTS[Math.round(d.wind_direction_10m_dominant[i] / 45) % 8], uv: d.uv_index_max[i],
         humidity: hum.length ? hum.reduce((a, b) => a + b, 0) / hum.length : null,
         hours: cut('temperature_2m').map((t, n) => ({ t, feels: feels[n], rain: rainH[n], wind: windH[n], icon: iconFor(code[n], light[n]) })),
@@ -52,7 +52,13 @@ export async function loadWeather(place, unit) {
         rise: mins(d.sunrise[i]), set: mins(d.sunset[i]), temps: h.temperature_2m.slice(i * 24, i * 24 + 24),
       };
     });
-    try { localStorage.setItem('dw-weather', JSON.stringify({ id, at: Date.now(), days })); } catch { /* full */ }
+    try { 
+      // Places load side by side, so read again before adding this one. Keep the newest few.
+      store = JSON.parse(localStorage.getItem('dw-forecasts')) || {};
+      store[id] = { at: Date.now(), days };
+      localStorage.setItem('dw-forecasts', JSON.stringify(Object.fromEntries(Object.entries(store).sort((a, b) => b[1].at - a[1].at).slice(0, 6))));
+      localStorage.removeItem('dw-weather');
+    } catch { /* full */ }
     return days;
   } catch (e) { if (saved) return saved.days; throw e; }
 }

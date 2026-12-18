@@ -3,12 +3,12 @@ import { DEMO_CALS, demoEvents, demoWeather } from './demo.js';
 import { loadWeather } from './weather.js';
 
 const DEFAULTS = {
-  theme: 'petrol', custom: '#7a5cc4', weekStart: 0, weekMode: 'blocks', sideWeek: 'list', moreWeather: true, hidden: null, place: null, under: false,
+  theme: 'petrol', custom: '#7a5cc4', weekStart: 0, weekMode: 'blocks', sideWeek: 'list', moreWeather: true, hidden: null, place: null, under: false, dayPlaces: {},
   unit: /US$/i.test(navigator.language) ? 'fahrenheit' : 'celsius',
 };
 const readSettings = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('dw-settings')) }; } catch { return { ...DEFAULTS }; } };
 
-export const VERSION = 4;
+export const VERSION = 5;
 export const state = {
   phase: 'loading', // loading | signedout | unconfigured | ready
   demo: false, view: 'day', date: today(), agendaFrom: today(), agendaDays: 21,
@@ -141,12 +141,52 @@ export async function ensure(from, to, force = false) {
 }
 export const isLoaded = (k) => state.demo || state.months.has(monthKey(k));
 
+let weatherRun = 0;
 export async function refreshWeather() {
   const { place, unit } = state.settings;
   if (state.demo) return;
-  if (!place) { state.weather = {}; return changed(); }
-  try { state.weather = await loadWeather(place, unit); } catch { /* keep what we have */ }
+  const mine = ++weatherRun, first = addDays(today(), -6), last = addDays(today(), 15);
+  const trips = Object.entries(state.settings.dayPlaces).filter(([k]) => k >= first && k <= last);
+  const spot = (p) => `${p.lat},${p.lon}`, places = new Map([...(place ? [place] : []), ...trips.map((t) => t[1])].map((p) => [spot(p), p]));
+  const got = new Map();
+  await Promise.all([...places].map(async ([id, p]) => { try { got.set(id, await loadWeather(p, unit)); } catch { /* handled below */ } }));
+  if (mine !== weatherRun || state.demo) return;
+  const days = place ? { ...(got.get(spot(place)) || Object.fromEntries(Object.entries(state.weather).filter(([, w]) => w.at === spot(place)))) } : {};
+  for (const k in days) days[k] = { ...days[k], at: spot(place) };
+  for (const [k, p] of trips) {
+    // A day set to another place never shows home's weather, even if that place can't be loaded.
+    const old = state.weather[k], w = got.get(spot(p))?.[k] || (old?.at === spot(p) ? old : null);
+    if (w) days[k] = { ...w, at: spot(p) }; else delete days[k];
+  }
+  state.weather = days;
   changed();
+}
+
+// --- weather somewhere else on some days, such as a trip ---
+export const placeOn = (k) => state.settings.dayPlaces[k] || state.settings.place;
+// The run of days around k that share its place.
+export function tripAround(k) {
+  const p = state.settings.dayPlaces[k];
+  if (!p) return null;
+  const same = (d) => { const q = state.settings.dayPlaces[d]; return q && q.lat === p.lat && q.lon === p.lon; };
+  let from = k, to = k;
+  while (same(addDays(from, -1))) from = addDays(from, -1);
+  while (same(addDays(to, 1))) to = addDays(to, 1);
+  return { from, to, place: p };
+}
+export function trips() {
+  const out = [];
+  for (const k of Object.keys(state.settings.dayPlaces).sort()) if (k >= today() && !out.some((t) => t.from <= k && t.to >= k)) out.push(tripAround(k));
+  return out;
+}
+export function setTrip(from, to, place, was) {
+  const days = { ...state.settings.dayPlaces }, old = addDays(today(), -30);
+  if (was) for (let k = was.from; k <= was.to; k = addDays(k, 1)) delete days[k];
+  if (place) for (let k = from; k <= to; k = addDays(k, 1)) days[k] = place;
+  for (const k in days) if (k < old) delete days[k];
+  saveSettings({ dayPlaces: days });
+  changed();
+  return refreshWeather();
 }
 
 // --- events, ready to draw ---

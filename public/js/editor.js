@@ -1,7 +1,7 @@
 import * as D from './dates.js';
 import { canGoUnder, isUnder, screenInfo, stopUnder, tryUnder } from './duo.js';
 import { icon } from './icons.js';
-import { VERSION, api, deleteEvent, findEvent, saveEvent, saveSettings, signOut, state, refreshWeather, changed } from './store.js';
+import { VERSION, api, deleteEvent, findEvent, saveEvent, saveSettings, setTrip, signOut, state, refreshWeather, changed, tripAround, trips } from './store.js';
 import { THEMES, applyTheme } from './themes.js';
 import { esc, when } from './views.js';
 import { findPlace, herePlace } from './weather.js';
@@ -146,6 +146,43 @@ export async function shiftSeries(cal, id, was, now) {
   return { start: shift(master.start, zero(now.d1, now.t1) - zero(was.d1, was.t1)), end: shift(master.end, zero(now.d2, now.t2) - zero(was.d2, was.t2)) };
 }
 
+const rangeText = (a, b) => (a === b ? D.fmt(a, { weekday: 'long', month: 'long', day: 'numeric' }) : D.spanLabel(a, b));
+async function cityResults(q, out, pick) {
+  if (!q) return;
+  out.innerHTML = '<p>Searching</p>';
+  try {
+    const list = await findPlace(q);
+    out.innerHTML = list.length ? list.map((p, i) => `<button type="button" class="btn" data-i="${i}">${esc(p.label)}</button>`).join('') : `<p>No city called "${esc(q)}". Check the spelling.</p>`;
+    out.querySelectorAll('button').forEach((b) => { b.onclick = () => { const { label, ...place } = list[b.dataset.i]; pick(place); }; });
+  } catch { out.innerHTML = '<p>City search needs a connection. Try again when you\'re online.</p>'; }
+}
+
+// Weather for somewhere else on one day or a whole trip.
+export function openPlace(day) {
+  const was = tripAround(day), home = state.settings.place;
+  show(`${head(was ? `Weather in ${esc(was.place.name.split(',')[0])}` : 'Weather somewhere else')}
+    <p class="lead">Going away? Set the dates, then choose the city.</p>
+    <div class="pair dates"><label>From<input type="date" name="from" value="${was?.from || day}"></label><label>To<input type="date" name="to" value="${was?.to || day}"></label></div>
+    <form class="find"><label>City<input name="q" autocomplete="off" enterkeyhint="search" value="${was ? esc(was.place.name.split(',')[0]) : ''}"></label><button class="btn main">Search</button></form>
+    <div class="found" aria-live="polite"></div><p class="err" role="alert"></p>
+    ${was ? `<div class="actions"><button class="btn" data-do="dates">Save new dates</button><button class="btn" data-do="clear">${home ? `Go back to ${esc(home.name)}` : 'Remove this place'}</button></div>` : ''}
+    <p class="hint">Forecasts reach about 16 days ahead. For a later trip, the weather fills in as it gets closer.</p>`);
+  const from = $('[name=from]'), to = $('[name=to]');
+  from.onchange = () => { if (from.value && to.value < from.value) to.value = from.value; };
+  const save = (place) => {
+    const a = from.value, b = to.value, err = $('.err');
+    if (!a || !b) { err.textContent = 'Fill in both dates.'; return; }
+    if (b < a) { err.textContent = 'The last day is before the first. Choose a later one.'; return; }
+    if (D.dayDiff(a, b) > 120) { err.textContent = 'Choose 120 days or fewer.'; return; }
+    setTrip(a, b, place, was);
+    closeSheet(); toast(`${place.name.split(',')[0]} weather set for ${rangeText(a, b)}`);
+  };
+  $('.find').onsubmit = (ev) => { ev.preventDefault(); $('.err').textContent = ''; cityResults(ev.target.elements.q.value.trim(), $('.found'), save); };
+  if (!was) return;
+  $('[data-do=dates]').onclick = () => save(was.place);
+  $('[data-do=clear]').onclick = () => { setTrip(null, null, null, was); closeSheet(); toast(home ? `Back to ${home.name}` : 'Place removed'); };
+}
+
 export function openSettings(focus) {
   const s = state.settings;
   show(`${head('Settings')}
@@ -156,6 +193,7 @@ export function openSettings(focus) {
     <section id="set-weather"><h3>Weather</h3><p class="lead" id="place">${s.place ? `Showing ${esc(s.place.name)}` : 'Add a place to see the forecast on each day.'}</p>
       <div class="actions"><button class="btn" data-do="here">Use my location</button>${s.place ? '<button class="btn" data-do="noplace">Remove</button>' : ''}</div>
       <form class="find"><label>Or find a city<input name="q" autocomplete="off" enterkeyhint="search"></label><button class="btn">Search</button></form><div class="found" aria-live="polite"></div>
+      ${trips().length ? `<p class="lead">Somewhere else</p><div class="found">${trips().map((t) => `<button class="btn" data-trip="${t.from}">${esc(t.place.name.split(',')[0])}, ${t.from === t.to ? D.fmt(t.from, { month: 'short', day: 'numeric' }) : D.spanLabel(t.from, t.to)}</button>`).join('')}</div>` : ''}
       <label>Temperature<select name="unit"><option value="fahrenheit">Fahrenheit</option><option value="celsius" ${s.unit === 'celsius' ? 'selected' : ''}>Celsius</option></select></label></section>
     <section><h3>Week starts on</h3><label><span class="sr">Week starts on</span><select name="first"><option value="0">Sunday</option><option value="1" ${s.weekStart === 1 ? 'selected' : ''}>Monday</option><option value="6" ${s.weekStart === 6 ? 'selected' : ''}>Saturday</option></select></label></section>
     ${canGoUnder() || s.under ? `<section><h3>Buttons</h3><p class="lead">${isUnder() ? 'The buttons are under the clock.' : 'iOS keeps apps out of the space under the clock, so the buttons sit beside it. You can try a workaround that moves them under it.'}</p><div class="actions"><button class="btn" data-do="under">${isUnder() ? 'Move them beside the clock' : 'Try them under the clock'}</button></div></section>` : ''}
@@ -173,16 +211,8 @@ export function openSettings(focus) {
   $('[name=custom]').oninput = (ev) => { saveSettings({ custom: ev.target.value }); $('.swatches label:last-child').style.setProperty('--c', ev.target.value); applyTheme(s); };
   $('[data-do=here]').onclick = async () => { $('#place').textContent = 'Finding you'; try { setPlace(await herePlace()); } catch { $('#place').textContent = "Couldn't get your location. Search for your city instead."; } };
   if ($('[data-do=noplace]')) $('[data-do=noplace]').onclick = () => setPlace(null);
-  $('.find').onsubmit = async (ev) => {
-    ev.preventDefault();
-    const q = ev.target.elements.q.value.trim(), out = $('.found');
-    if (!q) return;
-    try {
-      const list = await findPlace(q);
-      out.innerHTML = list.length ? list.map((p, i) => `<button class="btn" data-i="${i}">${esc(p.name)}</button>`).join('') : `<p>No city called "${esc(q)}". Check the spelling.</p>`;
-      out.querySelectorAll('button').forEach((b) => { b.onclick = () => setPlace(list[b.dataset.i]); });
-    } catch { out.innerHTML = '<p>City search needs a connection. Try again when you\'re online.</p>'; }
-  };
+  $('.find').onsubmit = (ev) => { ev.preventDefault(); cityResults(ev.target.elements.q.value.trim(), $('.found'), setPlace); };
+  sheet.querySelectorAll('[data-trip]').forEach((b) => { b.onclick = () => openPlace(b.dataset.trip); });
   if ($('[data-do=under]')) $('[data-do=under]').onclick = async () => { closeSheet(); if (isUnder()) await stopUnder(); else await tryUnder((m) => toast(m, 7000)); };
   $('[data-do=out]').onclick = (ev) => run(ev.target, 'Signing out', async () => { await signOut(); closeSheet(); });
   if (focus) $('#set-weather').scrollIntoView();

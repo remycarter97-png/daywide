@@ -1,6 +1,6 @@
 import * as D from './dates.js';
 import { icon } from './icons.js';
-import { eventsIn, isLoaded, state } from './store.js';
+import { eventsIn, isLoaded, placeOn, state } from './store.js';
 import { inkOn } from './themes.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -27,13 +27,14 @@ function ribbon(k, evs) {
   const placed = overlap(timed.map((e) => span(e, k)));
   const blocks = placed.map((p) => `<i class="rb${cls(p.e)}" style="${paint(p.e)};left:${x(p.a)}%;width:${Math.max(x(p.b - p.a), 0.8)}%;top:${(p.col / p.cols) * 100}%;height:${100 / p.cols}%"></i>`).join('');
   let line = '';
+  const lag = w ? awayMinutes(w, k) : 0; // events use this device's clock, so shift the weather to match
   if (w?.temps.length === 24) {
     const lo = Math.min(...w.temps), hi = Math.max(...w.temps), y = (t) => 30 - ((t - lo) / (hi - lo || 1)) * 24;
-    line = `<svg class="temp" viewBox="0 0 240 34" preserveAspectRatio="none" aria-hidden="true"><polyline points="${w.temps.map((t, i) => `${i * 10 + 5},${y(t).toFixed(1)}`).join(' ')}"/></svg>`;
+    line = `<svg class="temp" viewBox="0 0 240 34" preserveAspectRatio="none" aria-hidden="true"><polyline points="${w.temps.map((t, i) => `${i * 10 + 5 + lag / 6},${y(t).toFixed(1)}`).join(' ')}"/></svg>`;
   }
   const now = k === D.today() ? `<i class="now" style="left:${x(D.minutes(new Date()))}%"></i>` : '';
   return `<div class="ribbon" aria-hidden="true">
-    ${w ? `<i class="light" style="left:${x(w.rise)}%;width:${x(w.set - w.rise)}%"></i>` : ''}${line}
+    ${w ? `<i class="light" style="left:${x(w.rise + lag)}%;width:${x(w.set - w.rise)}%"></i>` : ''}${line}
     <div class="lane">${blocks}</div>${now}
     <div class="ticks">${[6, 12, 18].map((h) => `<span style="left:${x(h * 60)}%">${D.hourLabel(h)}</span>`).join('')}</div></div>`;
 }
@@ -82,9 +83,18 @@ const whole = (n) => (n == null ? null : Math.round(n));
 const clock = (m) => D.time(new Date(2026, 0, 1, 0, m));
 const uvWord = (n) => (n < 3 ? 'low' : n < 6 ? 'moderate' : n < 8 ? 'high' : n < 11 ? 'very high' : 'extreme');
 
+// How far this device's clock is ahead of the clock at the forecast's place, in minutes.
+const awayMinutes = (w, k) => (w.offset == null ? 0 : -D.at(k, '12:00').getTimezoneOffset() - w.offset / 60);
+
 function forecast(k) {
   const w = state.weather[k];
-  if (!w) return !state.settings.place && !state.demo ? '<button class="more" data-act="settings" data-arg="weather">Add your weather</button>' : '';
+  const p = placeOn(k), away = !!state.settings.dayPlaces[k], gap = D.dayDiff(D.today(), k);
+  const spot = `<button class="spot${away ? ' away' : ''}" data-act="place">${icon.pin}<span>${p ? esc(p.name) : state.demo ? 'Sample city' : 'Choose a place for this day'}</span>${p || state.demo ? '<u>Change</u>' : ''}</button>`;
+  if (!w) {
+    const why = !p ? '' : gap > 15 ? `The forecast for this day should appear around ${D.fmt(D.addDays(k, -15), { month: 'long', day: 'numeric' })}.` : gap < -6 ? '' : state.offline ? 'The forecast will load when you are back online.' : 'No forecast yet. It will try again shortly.';
+    return `<section class="weather">${!p && !state.demo ? '<button class="more" data-act="settings" data-arg="weather">Add your weather</button>' : ''}${gap < -6 ? '' : spot}${why ? `<p class="none">${why}</p>` : ''}</section>`;
+  }
+  const lag = awayMinutes(w, k);
   const more = state.settings.moreWeather && w.hours, speed = w.us ? 'mph' : 'km/h', amount = (n, big, small) => `${n < 1 ? +n.toFixed(2) : +n.toFixed(1)} ${w.us ? big : small}`;
   const facts = more ? [
     ['Feels like', w.feelsHi != null && `${whole(w.feelsHi)}° / ${whole(w.feelsLo)}°`],
@@ -95,10 +105,10 @@ function forecast(k) {
     ['UV index', w.uv != null && `${whole(w.uv)}, ${uvWord(Math.round(w.uv))}`],
     ['Sunrise', clock(w.rise)], ['Sunset', clock(w.set)],
   ].filter((f) => f[1]) : [];
-  const from = k === D.today() ? new Date().getHours() : 0;
-  return `<section class="weather"><button class="forecast" data-act="weather" aria-expanded="${!!more}">${icon[w.icon]}<span><b>${w.label}</b> ${w.hi}° high, ${w.lo}° low${!more && w.rain ? `, ${w.rain}% chance of ${w.icon === 'snow' ? 'snow' : 'rain'}` : ''}</span><i class="chev">${icon.down}</i></button>
+  const there = new Date(Date.now() - lag * 6e4), isNow = D.key(there) === k, from = isNow ? there.getHours() : 0;
+  return `<section class="weather"><button class="forecast" data-act="weather" aria-expanded="${!!more}">${icon[w.icon]}<span><b>${w.label}</b> ${w.hi}° high, ${w.lo}° low${!more && w.rain ? `, ${w.rain}% chance of ${w.icon === 'snow' ? 'snow' : 'rain'}` : ''}</span><i class="chev">${icon.down}</i></button>${spot}
     ${more ? `<dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
-    <ol class="hourly" data-scroll="hourly" tabindex="0" aria-label="Hour by hour">${w.hours.map((h, i) => (i < from || h.t == null ? '' : `<li><span>${k === D.today() && i === from ? 'Now' : D.hourLabel(i)}</span>${icon[h.icon]}<b>${whole(h.t)}°</b><small>${h.rain ?? 0}%</small></li>`)).join('')}</ol>` : ''}</section>`;
+    <ol class="hourly" data-scroll="hourly" tabindex="0" aria-label="Hour by hour">${w.hours.map((h, i) => (i < from || h.t == null ? '' : `<li><span>${isNow && i === from ? 'Now' : D.hourLabel(i)}</span>${icon[h.icon]}<b>${whole(h.t)}°</b><small>${h.rain ?? 0}%</small></li>`)).join('')}</ol>${lag ? `<p class="none local">Weather times are local to ${esc(p?.name.split(',')[0] || 'that place')}.</p>` : ''}` : ''}</section>`;
 }
 
 /* The whole week in one pane, sized so nothing needs scrolling. */

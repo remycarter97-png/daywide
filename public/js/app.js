@@ -1,5 +1,5 @@
 import * as D from './dates.js';
-import { closeSheet, editEvent, openEvent, openSettings, toast } from './editor.js';
+import { closeSheet, editEvent, openEvent, openPlace, openSettings, toast } from './editor.js';
 import { checkStrip, startDuo } from './duo.js';
 import { icon } from './icons.js';
 import { changed, ensure, refreshWeather, saveSettings, start, startDemo, state, subscribe } from './store.js';
@@ -146,6 +146,7 @@ const actions = {
   weather: () => { saveSettings({ moreWeather: !state.settings.moreWeather }); changed(); },
   mode: () => { saveSettings({ [modeKey()]: state.settings[modeKey()] === 'list' ? 'blocks' : 'list' }); wantScroll = true; go(); },
   settings: (focus) => openSettings(focus),
+  place: () => openPlace(state.date),
   open: (uid) => openEvent(uid),
   new: () => editEvent({}),
 };
