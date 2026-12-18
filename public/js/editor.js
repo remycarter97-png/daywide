@@ -1,16 +1,17 @@
 import * as D from './dates.js';
+import { canGoUnder, isUnder, screenInfo, stopUnder, tryUnder } from './duo.js';
 import { icon } from './icons.js';
-import { api, deleteEvent, findEvent, saveEvent, saveSettings, signOut, state, refreshWeather, changed } from './store.js';
+import { VERSION, api, deleteEvent, findEvent, saveEvent, saveSettings, signOut, state, refreshWeather, changed } from './store.js';
 import { THEMES, applyTheme } from './themes.js';
 import { esc, when } from './views.js';
 import { findPlace, herePlace } from './weather.js';
 
 const sheet = document.getElementById('sheet'), $ = (s) => sheet.querySelector(s);
 let toastTimer;
-export function toast(msg) {
+export function toast(msg, ms = 4000) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 4000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 const show = (html) => { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; };
 export const closeSheet = () => sheet.open && sheet.close();
@@ -157,7 +158,8 @@ export function openSettings(focus) {
       <form class="find"><label>Or find a city<input name="q" autocomplete="off" enterkeyhint="search"></label><button class="btn">Search</button></form><div class="found" aria-live="polite"></div>
       <label>Temperature<select name="unit"><option value="fahrenheit">Fahrenheit</option><option value="celsius" ${s.unit === 'celsius' ? 'selected' : ''}>Celsius</option></select></label></section>
     <section><h3>Week starts on</h3><label><span class="sr">Week starts on</span><select name="first"><option value="0">Sunday</option><option value="1" ${s.weekStart === 1 ? 'selected' : ''}>Monday</option><option value="6" ${s.weekStart === 6 ? 'selected' : ''}>Saturday</option></select></label></section>
-    <section><h3>Account</h3><p class="err" role="alert"></p><div class="actions"><button class="btn" data-do="out">${state.demo ? 'Leave the sample calendar' : 'Sign out'}</button></div><p class="hint">${state.demo ? '' : 'Signing out also removes the calendar saved on this device. '}Weather by Open-Meteo.</p></section>`);
+    ${canGoUnder() || s.under ? `<section><h3>Buttons</h3><p class="lead">${isUnder() ? 'The buttons are under the clock.' : 'iOS keeps apps out of the space under the clock, so the buttons sit beside it. You can try a workaround that moves them under it.'}</p><div class="actions"><button class="btn" data-do="under">${isUnder() ? 'Move them beside the clock' : 'Try them under the clock'}</button></div></section>` : ''}
+    <section><h3>Account</h3><p class="err" role="alert"></p><div class="actions"><button class="btn" data-do="out">${state.demo ? 'Leave the sample calendar' : 'Sign out'}</button></div><p class="hint">${state.demo ? '' : 'Signing out also removes the calendar saved on this device. '}Weather by Open-Meteo.</p><p class="hint">Version ${VERSION}. Screen ${screenInfo()}.</p></section>`);
   const setPlace = (place) => { saveSettings({ place }); refreshWeather(); openSettings('weather'); };
   sheet.onchange = (ev) => {
     const t = ev.target;
@@ -181,6 +183,7 @@ export function openSettings(focus) {
       out.querySelectorAll('button').forEach((b) => { b.onclick = () => setPlace(list[b.dataset.i]); });
     } catch { out.innerHTML = '<p>City search needs a connection. Try again when you\'re online.</p>'; }
   };
+  if ($('[data-do=under]')) $('[data-do=under]').onclick = async () => { closeSheet(); if (isUnder()) await stopUnder(); else await tryUnder((m) => toast(m, 7000)); };
   $('[data-do=out]').onclick = (ev) => run(ev.target, 'Signing out', async () => { await signOut(); closeSheet(); });
   if (focus) $('#set-weather').scrollIntoView();
 }

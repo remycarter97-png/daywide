@@ -11,8 +11,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-html { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); } /* read by findStrip() */
-body { margin: 0 calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left)); }
+#insets { position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none; width: env(safe-area-inset-right); height: env(safe-area-inset-left); }
 body { background: var(--bg); color: var(--ink); font: 400 15px/1.35 Instrument, system-ui, sans-serif; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p, dl, dd, ol { margin: 0; }
 h1, h2 { font-family: Bricolage, system-ui, sans-serif; font-weight: 700; letter-spacing: -.02em; line-height: 1; }
@@ -167,7 +166,7 @@ svg { display: block; flex: none; }
 /* Short screens, such as a phone on its side */
 @media (max-height: 480px) and (min-width: 680px) { #nav { gap: 0; padding-block: 4px; } #nav button { height: 44px; } #nav button span { display: none; } #nav .add { height: 44px; margin: 0 0 4px; } }
 /* iPhone Duo: the buttons sit under the clock and Wi-Fi, and the calendar gets the rest */
-[data-strip] .shell { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) env(safe-area-inset-right); padding: env(safe-area-inset-top) 0 0; }
+[data-strip] .shell { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) var(--strip); padding: env(safe-area-inset-top) 0 0; }
 [data-strip] .top { grid-column: 1; grid-row: 1; padding: 6px 6px 4px 20px; } [data-strip] .top h1 { font-size: 24px; }
 [data-strip] #main { grid-column: 1; grid-row: 2; }
 [data-strip] #nav { grid-column: 2; grid-row: 1 / 3; grid-template-columns: 1fr; align-content: start; gap: 4px; border: 0; padding: 116px 10px 0 4px; }
@@ -176,8 +175,12 @@ svg { display: block; flex: none; }
 [data-strip] .month { grid-template-rows: 24px minmax(0, 1fr); padding-bottom: 18px; }
 [data-strip] .two > .day { padding-top: 2px; } [data-strip] .two .day-head h2 { font-size: 38px; }
 .dense .mrow { grid-template-rows: 25px repeat(var(--slots), 16px) minmax(0, 1fr); row-gap: 1px; } .dense .cell { padding: 2px 4px; } .dense .mspan, .dense .mev, .dense .plus { height: 16px; line-height: 16px; } .dense .mev::before { top: 2px; bottom: 2px; }
-@media (max-width: 679px) { [data-strip] #nav { padding-top: 168px; } [data-strip] .top { padding-left: 16px; } [data-strip] .top h1 { font-size: 21px; } [data-strip] .day { padding-right: 12px; } }
-@media (max-height: 520px) { [data-strip] #nav { padding-top: 110px; } [data-strip] #nav button { height: 44px; } [data-strip] #nav button span { display: none; } }
+@media (max-width: 679px) { [data-strip=in] #nav { padding-top: 168px; } [data-strip] .top { padding-left: 16px; } [data-strip] .top h1 { font-size: 21px; } [data-strip] .day { padding-right: 12px; } }
+@media (max-height: 520px) { [data-strip=in] #nav { padding-top: 110px; } [data-strip] #nav button { height: 44px; } [data-strip] #nav button span { display: none; } }
+
+/* iOS kept the strip to itself, so the buttons stand right next to it */
+[data-strip=beside] { --strip: 62px !important; }
+[data-strip=beside] #nav { padding: 8px 2px 0; border-left: 1px solid var(--line); } [data-strip=beside] #nav .add { width: 50px; }
 
 /* Keep both panes clear of a visible fold */
 @media (horizontal-viewport-segments: 2) { .two { grid-template-columns: calc(env(viewport-segment-right 0 0) - var(--rail, 72px)) minmax(0, 1fr); column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); } }

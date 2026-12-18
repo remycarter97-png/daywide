@@ -3,11 +3,12 @@ import { DEMO_CALS, demoEvents, demoWeather } from './demo.js';
 import { loadWeather } from './weather.js';
 
 const DEFAULTS = {
-  theme: 'petrol', custom: '#7a5cc4', weekStart: 0, weekMode: 'blocks', sideWeek: 'list', moreWeather: true, hidden: null, place: null,
+  theme: 'petrol', custom: '#7a5cc4', weekStart: 0, weekMode: 'blocks', sideWeek: 'list', moreWeather: true, hidden: null, place: null, under: false,
   unit: /US$/i.test(navigator.language) ? 'fahrenheit' : 'celsius',
 };
 const readSettings = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('dw-settings')) }; } catch { return { ...DEFAULTS }; } };
 
+export const VERSION = 3;
 export const state = {
   phase: 'loading', // loading | signedout | unconfigured | ready
   demo: false, view: 'day', date: today(), agendaFrom: today(), agendaDays: 21,

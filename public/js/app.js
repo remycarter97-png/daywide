@@ -1,5 +1,6 @@
 import * as D from './dates.js';
 import { closeSheet, editEvent, openEvent, openSettings, toast } from './editor.js';
+import { checkStrip, startDuo } from './duo.js';
 import { icon } from './icons.js';
 import { changed, ensure, refreshWeather, saveSettings, start, startDemo, state, subscribe } from './store.js';
 import { applyTheme } from './themes.js';
@@ -14,13 +15,7 @@ const SIGNIN = {
   failed: "Google sign-in didn't finish. Please try again.", permissions: 'Daywide needs both calendar permissions. Sign in again and tick both boxes.',
 };
 const view = () => state.view;
-// An iPhone Duo keeps its clock and Wi-Fi in a strip down one side. The buttons go in that strip, below them.
-const root = document.documentElement;
-function findStrip() {
-  const s = getComputedStyle(root), px = (n) => parseFloat(s.getPropertyValue(n)) || 0;
-  root.toggleAttribute('data-strip', px('padding-right') > 40 && px('padding-left') < 20);
-}
-const strip = () => root.hasAttribute('data-strip');
+const strip = () => document.documentElement.hasAttribute('data-strip');
 const tall = matchMedia('(min-width: 600px) and (max-width: 679px) and (min-height: 760px)'); // the Duo open, held upright
 const scrolls = {};
 let wantScroll = true, pulseTimer;
@@ -184,11 +179,10 @@ addEventListener('offline', () => { state.offline = true; changed(); });
 setInterval(refresh, 300_000);
 wide.addEventListener('change', () => { wantScroll = true; go(); });
 desk.addEventListener('change', go);
-addEventListener('resize', () => { clearTimeout(pulseTimer); pulseTimer = setTimeout(() => { findStrip(); if (state.phase === 'ready' && !document.getElementById('sheet').open) changed(); }, 120); });
+addEventListener('resize', () => { clearTimeout(pulseTimer); pulseTimer = setTimeout(async () => { await checkStrip(); if (state.phase === 'ready' && !document.getElementById('sheet').open) changed(); }, 120); });
 tall.addEventListener('change', go);
 
 applyTheme(state.settings);
-findStrip();
 let lastError, queued = false;
 subscribe(() => {
   if (state.error && state.error !== lastError) toast(`Couldn't update from Google. ${state.error}`);
@@ -201,10 +195,11 @@ subscribe(() => {
   } else if (state.phase !== 'ready') queued = false;
 });
 render();
+startDuo(() => { if (state.phase === 'ready') changed(); });
 if (params.has('demo')) startDemo(); else start();
 if ('serviceWorker' in navigator) {
   const updating = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('/sw.js').then((r) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); })).catch(() => {});
   // Switch to a new version as soon as it is ready, unless something is open.
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating && !document.getElementById('sheet').open) location.reload(); });
 }
