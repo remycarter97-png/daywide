@@ -4,6 +4,8 @@ const CODES = [
   [[45, 48], 'fog', 'Fog'], [[51, 53, 55, 56, 57], 'rain', 'Drizzle'], [[61, 63, 65, 66, 67, 80, 81, 82], 'rain', 'Rain'],
   [[71, 73, 75, 77, 85, 86], 'snow', 'Snow'], [[95, 96, 99], 'storm', 'Thunderstorms'],
 ];
+const iconFor = (c, day) => { const i = describe(c)[1]; return i === 'sun' && !day ? 'moon' : i; };
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const describe = (c) => CODES.find(([list]) => list.includes(c)) || [[], 'cloud', 'Cloudy'];
 
 export async function findPlace(name) {
@@ -19,25 +21,33 @@ export const herePlace = () => new Promise((ok, no) => navigator.geolocation
   : no(new Error('unavailable')));
 
 export async function loadWeather(place, unit) {
-  const id = `${place.lat},${place.lon},${unit}`;
+  const id = `2,${place.lat},${place.lon},${unit}`, us = unit === 'fahrenheit';
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem('dw-weather')); } catch { /* ignore */ }
   if (saved?.id !== id) saved = null;
   if (saved && Date.now() - saved.at < 36e5) return saved.days;
   const q = new URLSearchParams({
-    latitude: place.lat, longitude: place.lon, timezone: 'auto', forecast_days: 16, past_days: 6, temperature_unit: unit,
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset', hourly: 'temperature_2m',
+    latitude: place.lat, longitude: place.lon, timezone: 'auto', forecast_days: 16, past_days: 6, temperature_unit: unit, wind_speed_unit: us ? 'mph' : 'kmh', precipitation_unit: us ? 'inch' : 'mm',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,apparent_temperature_max,apparent_temperature_min,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,uv_index_max',
+    hourly: 'temperature_2m,apparent_temperature,precipitation_probability,relative_humidity_2m,wind_speed_10m,weather_code,is_day',
   });
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`);
     if (!r.ok) throw new Error('forecast failed');
-    const { daily: d, hourly: h } = await r.json();
+    const { daily: d, hourly: h, daily_units: units } = await r.json();
+    const snowIn = us && units?.snowfall_sum === 'cm' ? 1 / 2.54 : 1;
     const mins = (iso) => +iso.slice(11, 13) * 60 + +iso.slice(14, 16);
     const days = {};
     d.time.forEach((k, i) => {
       if (d.temperature_2m_max[i] == null) return;
       const [, icon, label] = describe(d.weather_code[i]);
+      const cut = (name) => h[name].slice(i * 24, i * 24 + 24), hum = cut('relative_humidity_2m').filter((v) => v != null);
+      const code = cut('weather_code'), feels = cut('apparent_temperature'), rainH = cut('precipitation_probability'), windH = cut('wind_speed_10m'), light = cut('is_day');
       days[k] = {
+        us, feelsHi: d.apparent_temperature_max[i], feelsLo: d.apparent_temperature_min[i], wet: d.precipitation_sum[i], snow: (d.snowfall_sum[i] || 0) * snowIn,
+        wind: d.wind_speed_10m_max[i], gust: d.wind_gusts_10m_max[i], from: d.wind_direction_10m_dominant[i] == null ? '' : POINTS[Math.round(d.wind_direction_10m_dominant[i] / 45) % 8], uv: d.uv_index_max[i],
+        humidity: hum.length ? hum.reduce((a, b) => a + b, 0) / hum.length : null,
+        hours: cut('temperature_2m').map((t, n) => ({ t, feels: feels[n], rain: rainH[n], wind: windH[n], icon: iconFor(code[n], light[n]) })),
         icon, label, hi: Math.round(d.temperature_2m_max[i]), lo: Math.round(d.temperature_2m_min[i]), rain: d.precipitation_probability_max[i],
         rise: mins(d.sunrise[i]), set: mins(d.sunset[i]), temps: h.temperature_2m.slice(i * 24, i * 24 + 24),
       };

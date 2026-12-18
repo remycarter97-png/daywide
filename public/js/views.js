@@ -78,21 +78,56 @@ export function agenda() {
   return `<div class="agenda" data-scroll="agenda"><button class="more" data-act="earlier">Show earlier days</button>${rows}<div class="sentinel"></div></div>`;
 }
 
+const whole = (n) => (n == null ? null : Math.round(n));
+const clock = (m) => D.time(new Date(2026, 0, 1, 0, m));
+const uvWord = (n) => (n < 3 ? 'low' : n < 6 ? 'moderate' : n < 8 ? 'high' : n < 11 ? 'very high' : 'extreme');
+
+function forecast(k) {
+  const w = state.weather[k];
+  if (!w) return !state.settings.place && !state.demo ? '<button class="more" data-act="settings" data-arg="weather">Add your weather</button>' : '';
+  const more = state.settings.moreWeather && w.hours, speed = w.us ? 'mph' : 'km/h', amount = (n, big, small) => `${n < 1 ? +n.toFixed(2) : +n.toFixed(1)} ${w.us ? big : small}`;
+  const facts = more ? [
+    ['Feels like', w.feelsHi != null && `${whole(w.feelsHi)}° / ${whole(w.feelsLo)}°`],
+    w.snow > 0 ? ['Snow', `${w.rain ?? 0}%, ${amount(w.snow, 'in', 'cm')}`] : ['Rain', `${w.rain ?? 0}%${w.wet > 0 ? `, ${amount(w.wet, 'in', 'mm')}` : ''}`],
+    ['Wind', w.wind != null && `${whole(w.wind)} ${speed} ${w.from}`],
+    ['Gusts', w.gust != null && `${whole(w.gust)} ${speed}`],
+    ['Humidity', w.humidity != null && `${whole(w.humidity)}%`],
+    ['UV index', w.uv != null && `${whole(w.uv)}, ${uvWord(Math.round(w.uv))}`],
+    ['Sunrise', clock(w.rise)], ['Sunset', clock(w.set)],
+  ].filter((f) => f[1]) : [];
+  const from = k === D.today() ? new Date().getHours() : 0;
+  return `<section class="weather"><button class="forecast" data-act="weather" aria-expanded="${!!more}">${icon[w.icon]}<span><b>${w.label}</b> ${w.hi}° high, ${w.lo}° low${!more && w.rain ? `, ${w.rain}% chance of ${w.icon === 'snow' ? 'snow' : 'rain'}` : ''}</span><i class="chev">${icon.down}</i></button>
+    ${more ? `<dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+    <ol class="hourly" data-scroll="hourly" tabindex="0" aria-label="Hour by hour">${w.hours.map((h, i) => (i < from || h.t == null ? '' : `<li><span>${k === D.today() && i === from ? 'Now' : D.hourLabel(i)}</span>${icon[h.icon]}<b>${whole(h.t)}°</b><small>${h.rain ?? 0}%</small></li>`)).join('')}</ol>` : ''}</section>`;
+}
+
+/* The whole week in one pane, sized so nothing needs scrolling. */
+export function glance(height) {
+  const days = D.range(D.weekStart(state.date, state.settings.weekStart), 7), all = eventsIn(days[0], days[6]);
+  const rowH = Math.max(46, Math.floor(height / 7)), lines = Math.max(2, Math.floor((rowH - 9) / 18)), room = lines * 2;
+  return `<div class="glance" data-scroll="glance" style="--row:${rowH}px;--lines:${lines}">${days.map((k) => {
+    const evs = all.filter((e) => e.first <= k && e.last >= k), shown = evs.length > room ? evs.slice(0, room - 1) : evs, w = state.weather[k];
+    return `<section class="${k === state.date ? 'sel' : ''}${k === D.today() ? ' today' : ''}" data-act="day" data-arg="${k}">
+      <button class="g-date" data-act="day" data-arg="${k}" ${k === state.date ? 'aria-current="date"' : ''} aria-label="${D.fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}"><span>${D.weekday(k, 'short')}</span><b>${+k.slice(8)}</b>${w && lines > 3 ? `<small>${w.hi}°</small>` : ''}</button>
+      <div class="g-evs">${shown.map((e) => `<button class="g-ev${cls(e)}" style="${paint(e)}" ${openAttr(e)}><i class="bar"></i><span>${esc(e.title)}</span>${e.allDay || e.first < k ? '' : `<small>${D.time(e.s)}</small>`}</button>`).join('')}${evs.length > shown.length ? `<span class="g-more">+${evs.length - shown.length} more</span>` : ''}${evs.length ? '' : `<span class="g-more">${emptyDay(k)}</span>`}</div></section>`;
+  }).join('')}</div>`;
+}
+
 export function dayPanel(withStrip) {
-  const k = state.date, evs = eventsIn(k, k), all = evs.filter((e) => e.allDay), timed = evs.filter((e) => !e.allDay), w = state.weather[k], isToday = k === D.today(), now = new Date();
+  const k = state.date, evs = eventsIn(k, k), all = evs.filter((e) => e.allDay), timed = evs.filter((e) => !e.allDay), isToday = k === D.today(), now = new Date();
   const ws = D.weekStart(k, state.settings.weekStart);
   const strip = withStrip ? `<div class="strip">${D.range(ws, 7).map((d) => `<button data-act="day" data-arg="${d}" class="${d === k ? 'sel' : ''}${d === D.today() ? ' today' : ''}" ${d === k ? 'aria-current="date"' : ''} aria-label="${D.fmt(d, { weekday: 'long', month: 'long', day: 'numeric' })}"><span>${D.weekday(d, 'short')}</span><b>${+d.slice(8)}</b><i>${eventsIn(d, d).slice(0, 3).map((e) => `<u style="${paint(e)}"></u>`).join('')}</i></button>`).join('')}</div>` : '';
   const nextUp = isToday && timed.find((e) => e.s > now);
   const card = (e) => `<button class="card${cls(e)}${isToday && !e.allDay && e.e < now ? ' past' : ''}" style="${paint(e)}" ${openAttr(e)}><i class="bar"></i><span class="t">${esc(e.title)}${dots(e)}</span><span class="m">${when(e, k)}</span>${e.raw.location ? `<span class="m">${esc(e.raw.location)}</span>` : ''}${e === nextUp ? `<span class="soon">${until(e.s - now)}</span>` : ''}</button>`;
   return `<div class="day" data-scroll="day">${strip}
     <header class="day-head"><h2>${D.weekday(k)}</h2><p>${D.longDate(k)}</p></header>
-    ${w ? `<p class="forecast">${icon[w.icon]}<span><b>${w.label}</b> ${w.hi}° high, ${w.lo}° low${w.rain ? `, ${w.rain}% chance of ${w.icon === 'snow' ? 'snow' : 'rain'}` : ''}</span></p>` : !state.settings.place && !state.demo ? '<button class="more" data-act="settings" data-arg="weather">Add your weather</button>' : ''}
+    ${forecast(k)}
     ${ribbon(k, evs)}
     <div class="cards">${all.map(card).join('')}${timed.map(card).join('')}${evs.length ? '' : `<p class="none">${emptyDay(k)}</p>`}</div></div>`;
 }
 const until = (ms) => { const m = Math.round(ms / 6e4); return m < 1 ? 'Starting now' : m < 60 ? `In ${m} min` : `In ${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}`; };
 
-const dayHead = (k, tag = 'button') => `<${tag} class="col-head${k === D.today() ? ' today' : ''}" data-act="day" data-arg="${k}" aria-label="${D.fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}"><span>${D.weekday(k, 'short')}</span><b>${+k.slice(8)}</b>${weatherChip(k)}</${tag}>`;
+const dayHead = (k, tag = 'button') => `<${tag} class="col-head${k === D.today() ? ' today' : ''}${k === state.date ? ' sel' : ''}" data-act="day" data-arg="${k}" aria-label="${D.fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}"><span>${D.weekday(k, 'short')}</span><b>${+k.slice(8)}</b>${weatherChip(k)}</${tag}>`;
 
 export function weekDays(narrow) {
   return narrow && state.settings.weekMode === 'blocks' ? D.range(state.date, 3) : D.range(D.weekStart(state.date, state.settings.weekStart), 7);
@@ -121,7 +156,7 @@ function lanes(evs, days) {
   });
 }
 
-function weekBlocks(days) {
+export function weekBlocks(days) {
   const n = days.length, evs = eventsIn(days[0], days.at(-1)), now = new Date();
   const top = lanes(evs.filter((e) => e.allDay).sort((a, b) => a.s - b.s || b.e - a.e), days);
   const cols = days.map((k) => {
@@ -136,11 +171,11 @@ function weekBlocks(days) {
     <div class="wk-scroll" data-scroll="wk"><div class="wk-grid"><div class="hours">${Array.from({ length: 23 }, (_, i) => `<span style="top:${((i + 1) / 24) * 100}%">${D.hourLabel(i + 1)}</span>`).join('')}</div>${cols}</div></div></div>`;
 }
 
-export function month(height, narrow) {
+export function month(height, narrow, dense) {
   const first = D.weekStart(D.monthStart(state.date), state.settings.weekStart);
   const lastDay = D.addDays(D.addMonths(D.monthStart(state.date), 1), -1);
-  const weeks = Math.ceil((D.dayDiff(first, lastDay) + 1) / 7), rowH = narrow ? 17 : 21;
-  const slots = Math.max(1, Math.floor((height / weeks - (narrow ? 28 : 32)) / rowH));
+  const weeks = Math.ceil((D.dayDiff(first, lastDay) + 1) / 7), rowH = narrow || dense ? 17 : 21;
+  const slots = Math.max(1, Math.floor((height / weeks - (dense ? 26 : narrow ? 28 : 32)) / rowH));
   const rows = Array.from({ length: weeks }, (_, w) => {
     const days = D.range(D.addDays(first, w * 7), 7), evs = eventsIn(days[0], days[6]);
     const spans = lanes(evs.filter((e) => e.span).sort((a, b) => a.s - b.s || b.e - a.e), days);
@@ -159,5 +194,5 @@ export function month(height, narrow) {
     }).join('');
     return `<div class="mrow" style="--slots:${slots}">${cells}${placed.filter((p) => !cut(p)).map((p) => `<button class="${p.e.span ? 'mspan' : 'mev'}${cls(p.e)}" style="${paint(p.e)};grid-column:${p.from + 1}/${p.to + 2};grid-row:${p.lane + 2}" ${openAttr(p.e)} ${narrow ? 'tabindex="-1"' : ''}>${esc(p.e.title)}</button>`).join('')}</div>`;
   }).join('');
-  return `<div class="month${narrow ? ' narrow' : ''}"><div class="mhead">${D.range(first, 7).map((k) => `<span>${D.weekday(k, narrow ? 'narrow' : 'short')}</span>`).join('')}</div><div class="mrows">${rows}</div></div>`;
+  return `<div class="month${narrow ? ' narrow' : dense ? ' dense' : ''}"><div class="mhead">${D.range(first, 7).map((k) => `<span>${D.weekday(k, narrow ? 'narrow' : 'short')}</span>`).join('')}</div><div class="mrows">${rows}</div></div>`;
 }

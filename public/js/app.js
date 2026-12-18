@@ -3,7 +3,7 @@ import { closeSheet, editEvent, openEvent, openSettings, toast } from './editor.
 import { icon } from './icons.js';
 import { changed, ensure, refreshWeather, saveSettings, start, startDemo, state, subscribe } from './store.js';
 import { applyTheme } from './themes.js';
-import { agenda, dayPanel, month, week, weekDays } from './views.js';
+import { agenda, dayPanel, glance, month, week, weekBlocks, weekDays } from './views.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -13,7 +13,15 @@ const SIGNIN = {
   cancelled: 'Sign-in was cancelled. Try again when you\'re ready.', expired: 'That sign-in took too long. Please try again.',
   failed: "Google sign-in didn't finish. Please try again.", permissions: 'Daywide needs both calendar permissions. Sign in again and tick both boxes.',
 };
-const view = () => (wide.matches && state.view === 'agenda' ? 'day' : state.view);
+const view = () => state.view;
+// An iPhone Duo keeps its clock and Wi-Fi in a strip down one side. The buttons go in that strip, below them.
+const root = document.documentElement;
+function findStrip() {
+  const s = getComputedStyle(root), px = (n) => parseFloat(s.getPropertyValue(n)) || 0;
+  root.toggleAttribute('data-strip', px('padding-right') > 40 && px('padding-left') < 20);
+}
+const strip = () => root.hasAttribute('data-strip');
+const tall = matchMedia('(min-width: 600px) and (max-width: 679px) and (min-height: 760px)'); // the Duo open, held upright
 const scrolls = {};
 let wantScroll = true, pulseTimer;
 
@@ -29,6 +37,9 @@ function welcome() {
     <button class="btn" data-act="demo">Look around with sample events</button></main>`;
 }
 
+// The week can show as lists or time blocks, on its own and beside the day.
+const modeKey = () => (view() === 'week' ? 'weekMode' : view() === 'day' && wide.matches ? 'sideWeek' : null);
+
 function title(v) {
   if (v === 'month') return `${D.fmt(state.date, { month: 'long' })} <span>${state.date.slice(0, 4)}</span>`;
   if (v === 'week') { const d = weekDays(!wide.matches); return D.spanLabel(d[0], d.at(-1)); }
@@ -37,10 +48,16 @@ function title(v) {
 
 function body(v) {
   const main = document.getElementById('main'), narrow = !wide.matches;
-  if (v === 'agenda') return agenda();
-  if (v === 'day') return narrow ? dayPanel(true) : `<div class="two">${agenda()}${dayPanel(false)}</div>`;
+  const space = main?.clientHeight || innerHeight - 60;
+  if (v === 'agenda') return narrow ? agenda() : `<div class="two">${agenda()}${dayPanel(false)}</div>`;
+  if (v === 'day') {
+    if (tall.matches) return `<div class="stack">${glance(space * 0.46)}${dayPanel(false)}</div>`;
+    if (narrow) return dayPanel(true);
+    const days = D.range(D.weekStart(state.date, state.settings.weekStart), 7);
+    return `<div class="two">${state.settings.sideWeek === 'list' ? glance(space - (strip() ? 18 : 12)) : weekBlocks(days)}${dayPanel(false)}</div>`;
+  }
   if (v === 'week') return week(narrow);
-  const h = (main?.clientHeight || innerHeight - 140) - 28, m = month(h, narrow);
+  const h = space - (strip() ? 42 : 28), m = month(h, innerWidth < 600, strip() && !narrow);
   return desk.matches ? `<div class="two month-two">${m}${dayPanel(false)}</div>` : m;
 }
 
@@ -54,22 +71,23 @@ function render() {
   if (state.phase === 'loading') { app.innerHTML = '<main class="welcome"><p>Opening your calendar</p></main>'; return; }
   if (state.phase !== 'ready') { document.getElementById('sheet').close(); app.innerHTML = welcome(); return; }
   const v = view(), a = document.activeElement, focus = a?.dataset?.act && app.contains(a) ? [a.dataset.act, a.dataset.arg] : null;
-  document.querySelectorAll('#main [data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = el.scrollTop; });
+  document.querySelectorAll('#main [data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = [el.scrollTop, el.scrollLeft]; });
   if (!document.getElementById('main')) {
     app.innerHTML = `<div class="shell"><header class="top"><div class="heading"><h1 id="title"></h1><div id="status" class="status"></div></div><div id="tools"></div></header><main id="main"></main><nav id="nav" aria-label="Views"></nav></div>`;
   }
   document.getElementById('title').innerHTML = title(v);
+  const listed = state.settings[modeKey()] === 'list';
   document.getElementById('status').textContent = state.offline ? 'Offline, showing saved events' : state.demo ? 'Sample events' : state.failed.length ? `${state.failed.length} calendar${state.failed.length > 1 ? 's' : ''} didn't load` : '';
-  document.getElementById('tools').innerHTML = `${v === 'week' ? `<button class="ib" data-act="mode" aria-label="${state.settings.weekMode === 'list' ? 'Show time blocks' : 'Show lists'}" title="${state.settings.weekMode === 'list' ? 'Show time blocks' : 'Show lists'}">${state.settings.weekMode === 'list' ? icon.blocks : icon.list}</button>` : ''}
+  document.getElementById('tools').innerHTML = `${modeKey() ? `<button class="ib" data-act="mode" aria-label="${listed ? 'Show time blocks' : 'Show lists'}" title="${listed ? 'Show time blocks' : 'Show lists'}">${listed ? icon.blocks : icon.list}</button>` : ''}
     <button class="ib" data-act="move" data-arg="-1" aria-label="Previous">${icon.prev}</button><button class="now-btn" data-act="today">Today</button><button class="ib" data-act="move" data-arg="1" aria-label="Next">${icon.next}</button>
     <button class="ib gear" data-act="settings" aria-label="Settings" title="Settings">${icon.settings}</button>`;
-  const tabs = VIEWS.filter(([k]) => k !== 'agenda' || !wide.matches).map(([k, n]) => `<button data-act="view" data-arg="${k}" ${v === k ? 'aria-current="page"' : ''}>${icon[k]}<span>${n}</span></button>`);
-  tabs.splice(wide.matches ? 0 : 2, 0, `<button class="add" data-act="new" aria-label="New event" title="New event">${icon.plus}</button>`);
+  const tabs = VIEWS.map(([k, n]) => `<button data-act="view" data-arg="${k}" ${v === k ? 'aria-current="page"' : ''}>${icon[k]}<span>${n}</span></button>`);
+  tabs.splice(wide.matches || strip() ? 0 : 2, 0, `<button class="add" data-act="new" aria-label="New event" title="New event">${icon.plus}</button>`);
   document.getElementById('nav').innerHTML = tabs.join('');
   const main = document.getElementById('main');
   main.innerHTML = body(v);
   main.dataset.view = v;
-  main.querySelectorAll('[data-scroll]').forEach((el) => { if (scrolls[el.dataset.scroll] != null) el.scrollTop = scrolls[el.dataset.scroll]; });
+  main.querySelectorAll('[data-scroll]').forEach((el) => { const p = scrolls[el.dataset.scroll]; if (p) [el.scrollTop, el.scrollLeft] = p; });
   if (wantScroll) {
     wantScroll = false;
     const wk = main.querySelector('.wk-scroll');
@@ -96,16 +114,16 @@ function go() {
   const v = view(), ms = D.monthStart(state.date);
   let from = state.date, to = state.date;
   if (v === 'month') [from, to] = [D.addDays(ms, -6), D.addDays(D.addMonths(ms, 1), 6)];
-  else if (v === 'week' || (v === 'day' && !wide.matches)) [from, to] = [D.weekStart(state.date, state.settings.weekStart), D.addDays(D.weekStart(state.date, state.settings.weekStart), 9)];
+  else if (v === 'week' || v === 'day') [from, to] = [D.weekStart(state.date, state.settings.weekStart), D.addDays(D.weekStart(state.date, state.settings.weekStart), 9)];
   else [from, to] = [state.agendaFrom < state.date ? state.agendaFrom : state.date, D.addDays(state.agendaFrom, state.agendaDays)];
   ensure(from, to);
 }
 
 function setDate(k, scroll = true) {
   state.date = k;
-  if (k < state.agendaFrom || D.dayDiff(state.agendaFrom, k) >= state.agendaDays) { state.agendaFrom = k; state.agendaDays = 21; scrolls.agenda = 0; }
+  if (k < state.agendaFrom || D.dayDiff(state.agendaFrom, k) >= state.agendaDays) { state.agendaFrom = k; state.agendaDays = 21; scrolls.agenda = null; }
   wantScroll ||= scroll;
-  scrolls.day = 0;
+  scrolls.day = scrolls.hourly = null;
 }
 
 const actions = {
@@ -114,18 +132,19 @@ const actions = {
   view: (v) => { state.view = v; wantScroll = true; go(); },
   move: (n) => {
     const v = view();
-    setDate(v === 'month' ? D.addMonths(state.date, +n) : D.addDays(state.date, +n * (v === 'week' ? (!wide.matches && state.settings.weekMode === 'blocks' ? 3 : 7) : v === 'agenda' ? 7 : 1)));
+    setDate(v === 'month' ? D.addMonths(state.date, +n) : D.addDays(state.date, +n * (v === 'week' ? (!wide.matches && state.settings.weekMode === 'blocks' ? 3 : 7) : v === 'agenda' && !wide.matches ? 7 : 1)));
     go();
   },
   today: () => { setDate(D.today()); wantScroll = true; go(); },
-  day: (k) => { setDate(k, false); if (view() !== 'day') { state.view = 'day'; wantScroll = true; } go(); },
+  day: (k) => { setDate(k, false); if (view() !== 'day' && !(wide.matches && view() === 'agenda')) { state.view = 'day'; wantScroll = true; } go(); },
   pick: (k) => { if (desk.matches) { setDate(k, false); go(); } else actions.day(k); },
   earlier: () => {
     const box = document.querySelector('.agenda'), gap = box.scrollHeight - box.scrollTop;
     state.agendaFrom = D.addDays(state.agendaFrom, -14); state.agendaDays += 14; go();
     const b = document.querySelector('.agenda'); b.scrollTop = b.scrollHeight - gap;
   },
-  mode: () => { saveSettings({ weekMode: state.settings.weekMode === 'list' ? 'blocks' : 'list' }); wantScroll = true; go(); },
+  weather: () => { saveSettings({ moreWeather: !state.settings.moreWeather }); changed(); },
+  mode: () => { saveSettings({ [modeKey()]: state.settings[modeKey()] === 'list' ? 'blocks' : 'list' }); wantScroll = true; go(); },
   settings: (focus) => openSettings(focus),
   open: (uid) => openEvent(uid),
   new: () => editEvent({}),
@@ -145,16 +164,16 @@ app.addEventListener('click', (e) => {
 });
 
 let touch = null;
-app.addEventListener('touchstart', (e) => { touch = e.touches.length === 1 && e.target.closest('#main') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+app.addEventListener('touchstart', (e) => { touch = e.touches.length === 1 && e.target.closest('#main') && !e.target.closest('.hourly') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
 app.addEventListener('touchend', (e) => {
-  if (!touch || view() === 'agenda') return;
+  if (!touch || (view() === 'agenda' && !wide.matches)) return;
   const dx = e.changedTouches[0].clientX - touch[0], dy = e.changedTouches[0].clientY - touch[1];
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) { swiped = Date.now(); pressed = false; actions.move(dx < 0 ? 1 : -1); }
 });
 
 addEventListener('keydown', (e) => {
   if (state.phase !== 'ready' || e.metaKey || e.ctrlKey || e.altKey || document.getElementById('sheet').open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  const k = { ArrowLeft: ['move', -1], ArrowRight: ['move', 1], t: ['today'], n: ['new'], d: ['view', 'day'], w: ['view', 'week'], m: ['view', 'month'] }[e.key];
+  const k = { ArrowLeft: ['move', -1], ArrowRight: ['move', 1], t: ['today'], n: ['new'], a: ['view', 'agenda'], d: ['view', 'day'], w: ['view', 'week'], m: ['view', 'month'] }[e.key];
   if (k) { e.preventDefault(); actions[k[0]](k[1]); }
 });
 
@@ -165,9 +184,11 @@ addEventListener('offline', () => { state.offline = true; changed(); });
 setInterval(refresh, 300_000);
 wide.addEventListener('change', () => { wantScroll = true; go(); });
 desk.addEventListener('change', go);
-addEventListener('resize', () => { clearTimeout(pulseTimer); pulseTimer = setTimeout(() => state.phase === 'ready' && view() === 'month' && changed(), 120); });
+addEventListener('resize', () => { clearTimeout(pulseTimer); pulseTimer = setTimeout(() => { findStrip(); if (state.phase === 'ready' && !document.getElementById('sheet').open) changed(); }, 120); });
+tall.addEventListener('change', go);
 
 applyTheme(state.settings);
+findStrip();
 let lastError, queued = false;
 subscribe(() => {
   if (state.error && state.error !== lastError) toast(`Couldn't update from Google. ${state.error}`);
@@ -181,4 +202,9 @@ subscribe(() => {
 });
 render();
 if (params.has('demo')) startDemo(); else start();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const updating = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Switch to a new version as soon as it is ready, unless something is open.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating && !document.getElementById('sheet').open) location.reload(); });
+}

@@ -44,7 +44,9 @@ export function demoWeather() {
   const out = {}, icons = [['sun', 'Clear'], ['partly', 'Partly cloudy'], ['cloud', 'Cloudy'], ['rain', 'Rain'], ['partly', 'Partly cloudy'], ['snow', 'Snow']];
   for (let i = -6; i < 16; i++) {
     const k = addDays(today(), i), m = toDate(k).getDate(), [icon, label] = icons[m % 6], hi = 44 + (m * 7) % 13, lo = hi - 12;
-    out[k] = { icon, label, hi, lo, rain: icon === 'rain' || icon === 'snow' ? 70 : (m * 5) % 25, rise: 428, set: 975,
+    const wet = icon === 'rain' || icon === 'snow';
+    out[k] = { us: true, feelsHi: hi - 3, feelsLo: lo - 6, wet: wet ? 0.24 : 0, snow: icon === 'snow' ? 2.1 : 0, wind: 8 + (m % 9), gust: 17 + (m % 13), from: ['NW', 'W', 'SW', 'N'][m % 4], uv: 1 + (m % 2), humidity: 48 + (m * 7) % 35,
+      hours: Array.from({ length: 24 }, (_, h) => { const t = lo + (hi - lo) * (0.5 + 0.5 * Math.cos(((h - 15) / 24) * 2 * Math.PI)); return { t, feels: t - 4, rain: wet ? 40 + (h * 7) % 40 : (h * 3) % 18, wind: 5 + (h % 8), icon: icon === 'sun' && (h < 7 || h > 16) ? 'moon' : icon }; }), icon, label, hi, lo, rain: icon === 'rain' || icon === 'snow' ? 70 : (m * 5) % 25, rise: 428, set: 975,
       temps: Array.from({ length: 24 }, (_, h) => lo + (hi - lo) * (0.5 + 0.5 * Math.cos(((h - 15) / 24) * 2 * Math.PI))) };
   }
   return out;
