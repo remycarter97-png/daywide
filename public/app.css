@@ -176,7 +176,7 @@ svg { display: block; flex: none; }
 [data-strip] .two > .day { padding-top: 2px; } [data-strip] .two .day-head h2 { font-size: 38px; }
 .dense .mrow { grid-template-rows: 25px repeat(var(--slots), 16px) minmax(0, 1fr); row-gap: 1px; } .dense .cell { padding: 2px 4px; } .dense .mspan, .dense .mev, .dense .plus { height: 16px; line-height: 16px; } .dense .mev::before { top: 2px; bottom: 2px; }
 @media (max-width: 679px) { [data-strip=in] #nav { padding-top: 168px; } [data-strip] .top { padding-left: 16px; } [data-strip] .top h1 { font-size: 21px; } [data-strip] .day { padding-right: 12px; } }
-@media (max-height: 520px) { [data-strip=in] #nav { padding-top: 110px; } [data-strip] #nav button { height: 44px; } [data-strip] #nav button span { display: none; } }
+@media (max-height: 520px) { [data-strip=in] #nav { padding-top: 110px; } [data-strip] #nav { gap: 0; } [data-strip] #nav button { height: 40px; } [data-strip] #nav button span { display: none; } }
 
 /* iOS kept the strip to itself, so the buttons stand right next to it */
 [data-strip=beside] { --strip: 62px !important; }

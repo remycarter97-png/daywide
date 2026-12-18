@@ -71,13 +71,18 @@ function render() {
     app.innerHTML = `<div class="shell"><header class="top"><div class="heading"><h1 id="title"></h1><div id="status" class="status"></div></div><div id="tools"></div></header><main id="main"></main><nav id="nav" aria-label="Views"></nav></div>`;
   }
   document.getElementById('title').innerHTML = title(v);
+  const sideBar = wide.matches || strip(); // buttons down one side, with room for Settings
+  // A way into Settings that still works if taps under the clock ever stop.
+  document.querySelector('.heading').toggleAttribute('data-act', false);
+  if (strip()) document.querySelector('.heading').dataset.act = 'settings';
   const listed = state.settings[modeKey()] === 'list';
   document.getElementById('status').textContent = state.offline ? 'Offline, showing saved events' : state.demo ? 'Sample events' : state.failed.length ? `${state.failed.length} calendar${state.failed.length > 1 ? 's' : ''} didn't load` : '';
   document.getElementById('tools').innerHTML = `${modeKey() ? `<button class="ib" data-act="mode" aria-label="${listed ? 'Show time blocks' : 'Show lists'}" title="${listed ? 'Show time blocks' : 'Show lists'}">${listed ? icon.blocks : icon.list}</button>` : ''}
     <button class="ib" data-act="move" data-arg="-1" aria-label="Previous">${icon.prev}</button><button class="now-btn" data-act="today">Today</button><button class="ib" data-act="move" data-arg="1" aria-label="Next">${icon.next}</button>
-    <button class="ib gear" data-act="settings" aria-label="Settings" title="Settings">${icon.settings}</button>`;
+    ${sideBar ? '' : `<button class="ib gear" data-act="settings" aria-label="Settings" title="Settings">${icon.settings}</button>`}`;
   const tabs = VIEWS.map(([k, n]) => `<button data-act="view" data-arg="${k}" ${v === k ? 'aria-current="page"' : ''}>${icon[k]}<span>${n}</span></button>`);
   tabs.splice(wide.matches || strip() ? 0 : 2, 0, `<button class="add" data-act="new" aria-label="New event" title="New event">${icon.plus}</button>`);
+  if (sideBar) tabs.push(`<button class="set" data-act="settings">${icon.settings}<span>Settings</span></button>`);
   document.getElementById('nav').innerHTML = tabs.join('');
   const main = document.getElementById('main');
   main.innerHTML = body(v);

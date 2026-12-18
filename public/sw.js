@@ -1,6 +1,6 @@
 // Keeps the app itself available offline. Calendar data is stored separately
 // by the app, and nothing under /api/ is ever cached here.
-const VERSION = 'daywide-3';
+const VERSION = 'daywide-4';
 const SHELL = ['/', '/app.css', '/manifest.webmanifest', '/fonts/instrument.woff2', '/fonts/bricolage.woff2',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/apple-touch.png',
   ...['app', 'dates', 'duo', 'store', 'views', 'editor', 'weather', 'themes', 'demo', 'icons'].map((f) => `/js/${f}.js`)];
