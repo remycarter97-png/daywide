@@ -4,7 +4,10 @@ import { eventsIn, isLoaded, placeOn, state } from './store.js';
 import { inkOn } from './themes.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const paint = (e) => `--c:${/^#[0-9a-f]{6}$/i.test(e.color) ? e.color : '#5f7d95'};--ci:${inkOn(e.color)}`;
+export const paint = (e) => `--c:${/^#[0-9a-f]{6}$/i.test(e.color) ? e.color : '#5f7d95'};--ci:${inkOn(e.color)}`;
+// Google sometimes stores notes as HTML. Read it as plain text, never as markup.
+export const plain = (s = '') => (/<[a-z/]/i.test(s)
+  ? new DOMParser().parseFromString(s.replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, '\n'), 'text/html').body.textContent.trim() : s);
 export const when = (e, day) => {
   if (e.allDay) return e.first === e.last ? 'All day' : `All day, ${D.spanLabel(e.first, e.last)}`;
   if (e.first === e.last || !day) return `${D.time(e.s)} to ${D.time(e.e)}`;
@@ -12,8 +15,8 @@ export const when = (e, day) => {
 };
 const where = (e) => (e.raw.location ? e.raw.location.split(/,|\n/)[0] : '');
 const openAttr = (e) => `data-act="open" data-arg="${esc(e.uid)}"`;
-const cls = (e) => (e.declined ? ' declined' : '');
-const dots = (e) => e.also.map((c) => `<i class="also" style="--c:${esc(c.color)}" title="Also on ${esc(c.name)}"></i>`).join('');
+export const cls = (e) => (e.declined ? ' declined' : '');
+export const dots = (e) => e.also.map((c) => `<i class="also" style="--c:${esc(c.color)}" title="Also on ${esc(c.name)}"></i>`).join('');
 
 const weatherChip = (k, full) => {
   const w = state.weather[k];

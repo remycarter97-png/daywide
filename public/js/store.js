@@ -8,7 +8,7 @@ const DEFAULTS = {
 };
 const readSettings = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('dw-settings')) }; } catch { return { ...DEFAULTS }; } };
 
-export const VERSION = 5;
+export const VERSION = 6;
 export const state = {
   phase: 'loading', // loading | signedout | unconfigured | ready
   demo: false, view: 'day', date: today(), agendaFrom: today(), agendaDays: 21,
@@ -207,9 +207,8 @@ function normalise(e, cal) {
   };
 }
 
-function build() {
+export function compose(raw) {
   const cals = new Map(state.cals.map((c) => [c.id, c])), hidden = new Set(state.settings.hidden || []), seen = new Set(), merged = new Map();
-  const raw = state.demo ? [state.demoEvents] : [...state.months.values()].map((m) => m.events);
   for (const list of raw) for (const e of list) {
     const cal = cals.get(e.cal), id = `${e.cal}|${e.id}`;
     if (!cal || hidden.has(e.cal) || seen.has(id) || e.eventType === 'workingLocation') continue;
@@ -224,27 +223,35 @@ function build() {
   }
   return [...merged.values()].sort((a, b) => b.allDay - a.allDay || a.s - b.s || b.e - a.e || a.title.localeCompare(b.title));
 }
-export const eventsIn = (from, to) => (index ||= build()).filter((e) => e.first <= to && e.last >= from);
-export const findEvent = (uid) => (index ||= build()).find((e) => e.uid === uid);
+export const savedLists = () => (state.demo ? [state.demoEvents] : [...state.months.values()].map((m) => m.events));
+const all = () => (index ||= compose(savedLists()));
+export const eventsIn = (from, to) => all().filter((e) => e.first <= to && e.last >= from);
+export const findEvent = (uid) => all().find((e) => e.uid === uid);
+let edited = () => {};
+export const onEdited = (fn) => { edited = fn; };
 
 // --- changes ---
-export async function saveEvent({ cal, id, body, notify, from, to }) {
+export async function saveEvent({ cal, id, body, notify, from, to, also }) {
   if (state.demo) {
     if (id) Object.assign(state.demoEvents.find((e) => e.id === id), body);
     else state.demoEvents.push({ ...body, id: `n${Date.now()}`, cal, organizer: { self: true } });
-    return changed();
+    changed(); return edited();
   }
   const q = new URLSearchParams({ cal, ...(id ? { id } : {}), ...(notify ? { notify: '1' } : {}) });
   await api(`events?${q}`, { method: id ? 'PATCH' : 'POST', body });
-  await reload(from, to);
+  if (id) forget((e) => e.cal === cal && e.id === id);
+  await reload(from, to, also);
 }
-export async function deleteEvent({ cal, id, notify, from, to }) {
-  if (state.demo) { state.demoEvents = state.demoEvents.filter((e) => e.id !== id); return changed(); }
+export async function deleteEvent({ cal, id, notify, from, to, also }) {
+  if (state.demo) { state.demoEvents = state.demoEvents.filter((e) => e.id !== id); changed(); return edited(); }
   await api(`events?${new URLSearchParams({ cal, id, ...(notify ? { notify: '1' } : {}) })}`, { method: 'DELETE' });
-  await reload(from, to);
+  forget((e) => e.cal === cal && (e.id === id || e.recurringEventId === id));
+  await reload(from, to, also);
 }
 // A change may touch other weeks (a series, say), so every other month is marked stale too.
-async function reload(from, to) {
+async function reload(from, to, also) {
   state.months.forEach((m) => { m.at = 0; });
-  await ensure(from, to, true);
+  await Promise.all([ensure(from, to, true), ...(also && (also < from || also > to) ? [ensure(also, also, true)] : [])]);
+  edited();
 }
+const forget = (test) => state.months.forEach((m) => { m.events = m.events.filter((e) => !test(e)); });

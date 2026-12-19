@@ -1,8 +1,9 @@
 import * as D from './dates.js';
-import { closeSheet, editEvent, openEvent, openPlace, openSettings, toast } from './editor.js';
+import { closeSheet, editEvent, onShowDay, openEvent, openPlace, openSettings, toast } from './editor.js';
 import { checkStrip, startDuo } from './duo.js';
 import { icon } from './icons.js';
-import { changed, ensure, refreshWeather, saveSettings, start, startDemo, state, subscribe } from './store.js';
+import { changed, ensure, onEdited, refreshWeather, saveSettings, start, startDemo, state, subscribe } from './store.js';
+import { clearSearch, forgetSearch, listen, results, runSearch, search, searchPage } from './search.js';
 import { applyTheme } from './themes.js';
 import { agenda, dayPanel, glance, month, week, weekBlocks, weekDays } from './views.js';
 
@@ -36,6 +37,7 @@ function welcome() {
 const modeKey = () => (view() === 'week' ? 'weekMode' : view() === 'day' && wide.matches ? 'sideWeek' : null);
 
 function title(v) {
+  if (v === 'search') return 'Search';
   if (v === 'month') return `${D.fmt(state.date, { month: 'long' })} <span>${state.date.slice(0, 4)}</span>`;
   if (v === 'week') { const d = weekDays(!wide.matches); return D.spanLabel(d[0], d.at(-1)); }
   return D.fmt(state.date, { month: 'long', year: 'numeric' }).replace(/(\d+)/, '<span>$1</span>');
@@ -44,6 +46,7 @@ function title(v) {
 function body(v) {
   const main = document.getElementById('main'), narrow = !wide.matches;
   const space = main?.clientHeight || innerHeight - 60;
+  if (v === 'search') return searchPage(!narrow);
   if (v === 'agenda') return narrow ? agenda() : `<div class="two">${agenda()}${dayPanel(false)}</div>`;
   if (v === 'day') {
     if (tall.matches) return `<div class="stack">${glance(space * 0.46)}${dayPanel(false)}</div>`;
@@ -64,7 +67,7 @@ addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 
 function render() {
   if (state.phase === 'loading') { app.innerHTML = '<main class="welcome"><p>Opening your calendar</p></main>'; return; }
-  if (state.phase !== 'ready') { document.getElementById('sheet').close(); app.innerHTML = welcome(); return; }
+  if (state.phase !== 'ready') { document.getElementById('sheet').close(); app.innerHTML = welcome(); forgetSearch(); return; }
   const v = view(), a = document.activeElement, focus = a?.dataset?.act && app.contains(a) ? [a.dataset.act, a.dataset.arg] : null;
   document.querySelectorAll('#main [data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = [el.scrollTop, el.scrollLeft]; });
   if (!document.getElementById('main')) {
@@ -78,14 +81,16 @@ function render() {
   const listed = state.settings[modeKey()] === 'list';
   document.getElementById('status').textContent = state.offline ? 'Offline, showing saved events' : state.demo ? 'Sample events' : state.failed.length ? `${state.failed.length} calendar${state.failed.length > 1 ? 's' : ''} didn't load` : '';
   document.getElementById('tools').innerHTML = `${modeKey() ? `<button class="ib" data-act="mode" aria-label="${listed ? 'Show time blocks' : 'Show lists'}" title="${listed ? 'Show time blocks' : 'Show lists'}">${listed ? icon.blocks : icon.list}</button>` : ''}
-    <button class="ib" data-act="move" data-arg="-1" aria-label="Previous">${icon.prev}</button><button class="now-btn" data-act="today">Today</button><button class="ib" data-act="move" data-arg="1" aria-label="Next">${icon.next}</button>
-    ${sideBar ? '' : `<button class="ib gear" data-act="settings" aria-label="Settings" title="Settings">${icon.settings}</button>`}`;
+    ${v === 'search' ? '' : `<button class="ib" data-act="move" data-arg="-1" aria-label="Previous">${icon.prev}</button><button class="now-btn" data-act="today">Today</button><button class="ib" data-act="move" data-arg="1" aria-label="Next">${icon.next}</button>`}
+    ${sideBar ? '' : `<button class="ib" data-act="view" data-arg="search" aria-label="Search" title="Search">${icon.search}</button><button class="ib gear" data-act="settings" aria-label="Settings" title="Settings">${icon.settings}</button>`}`;
   const tabs = VIEWS.map(([k, n]) => `<button data-act="view" data-arg="${k}" ${v === k ? 'aria-current="page"' : ''}>${icon[k]}<span>${n}</span></button>`);
   tabs.splice(wide.matches || strip() ? 0 : 2, 0, `<button class="add" data-act="new" aria-label="New event" title="New event">${icon.plus}</button>`);
-  if (sideBar) tabs.push(`<button class="set" data-act="settings">${icon.settings}<span>Settings</span></button>`);
+  if (sideBar) tabs.push(`<button data-act="view" data-arg="search" ${v === 'search' ? 'aria-current="page"' : ''}>${icon.search}<span>Search</span></button><button class="set" data-act="settings">${icon.settings}<span>Settings</span></button>`);
   document.getElementById('nav').innerHTML = tabs.join('');
   const main = document.getElementById('main');
-  main.innerHTML = body(v);
+  // While searching, only the results change, so the keyboard and cursor stay put.
+  if (v === 'search' && main.querySelector('.search')) document.getElementById('hits').innerHTML = results();
+  else main.innerHTML = body(v);
   main.dataset.view = v;
   main.querySelectorAll('[data-scroll]').forEach((el) => { const p = scrolls[el.dataset.scroll]; if (p) [el.scrollTop, el.scrollLeft] = p; });
   if (wantScroll) {
@@ -112,6 +117,7 @@ function go() {
   changed();
   if (state.phase !== 'ready') return;
   const v = view(), ms = D.monthStart(state.date);
+  if (v === 'search') return;
   let from = state.date, to = state.date;
   if (v === 'month') [from, to] = [D.addDays(ms, -6), D.addDays(D.addMonths(ms, 1), 6)];
   else if (v === 'week' || v === 'day') [from, to] = [D.weekStart(state.date, state.settings.weekStart), D.addDays(D.weekStart(state.date, state.settings.weekStart), 9)];
@@ -129,13 +135,20 @@ function setDate(k, scroll = true) {
 const actions = {
   demo: () => { history.replaceState(null, '', '/?demo=1'); startDemo(); },
   copy: async () => { try { await navigator.clipboard.writeText(document.getElementById('redirect').textContent); toast('Address copied'); } catch { toast('Press and hold the address to copy it'); } },
-  view: (v) => { state.view = v; wantScroll = true; go(); },
+  view: (v) => {
+    state.view = v; wantScroll = true; go();
+    if (v === 'search') document.querySelector('.s-main input')?.focus();
+  },
+  clearsearch: () => { clearSearch(); document.querySelector('.search').outerHTML = searchPage(true); },
+  dates: (id) => { if (!search.open.delete(id)) search.open.add(id); changed(); },
+  morehits: () => { search.limit += 60; changed(); },
   move: (n) => {
     const v = view();
+    if (v === 'search') return;
     setDate(v === 'month' ? D.addMonths(state.date, +n) : D.addDays(state.date, +n * (v === 'week' ? (!wide.matches && state.settings.weekMode === 'blocks' ? 3 : 7) : v === 'agenda' && !wide.matches ? 7 : 1)));
     go();
   },
-  today: () => { setDate(D.today()); wantScroll = true; go(); },
+  today: () => { if (view() === 'search') state.view = 'day'; setDate(D.today()); wantScroll = true; go(); },
   day: (k) => { setDate(k, false); if (view() !== 'day' && !(wide.matches && view() === 'agenda')) { state.view = 'day'; wantScroll = true; } go(); },
   pick: (k) => { if (desk.matches) { setDate(k, false); go(); } else actions.day(k); },
   earlier: () => {
@@ -167,14 +180,14 @@ app.addEventListener('click', (e) => {
 let touch = null;
 app.addEventListener('touchstart', (e) => { touch = e.touches.length === 1 && e.target.closest('#main') && !e.target.closest('.hourly') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
 app.addEventListener('touchend', (e) => {
-  if (!touch || (view() === 'agenda' && !wide.matches)) return;
+  if (!touch || view() === 'search' || (view() === 'agenda' && !wide.matches)) return;
   const dx = e.changedTouches[0].clientX - touch[0], dy = e.changedTouches[0].clientY - touch[1];
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) { swiped = Date.now(); pressed = false; actions.move(dx < 0 ? 1 : -1); }
 });
 
 addEventListener('keydown', (e) => {
   if (state.phase !== 'ready' || e.metaKey || e.ctrlKey || e.altKey || document.getElementById('sheet').open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  const k = { ArrowLeft: ['move', -1], ArrowRight: ['move', 1], t: ['today'], n: ['new'], a: ['view', 'agenda'], d: ['view', 'day'], w: ['view', 'week'], m: ['view', 'month'] }[e.key];
+  const k = { ArrowLeft: ['move', -1], ArrowRight: ['move', 1], t: ['today'], n: ['new'], a: ['view', 'agenda'], d: ['view', 'day'], w: ['view', 'week'], m: ['view', 'month'], '/': ['view', 'search'] }[e.key];
   if (k) { e.preventDefault(); actions[k[0]](k[1]); }
 });
 
@@ -189,6 +202,11 @@ addEventListener('resize', () => { clearTimeout(pulseTimer); pulseTimer = setTim
 tall.addEventListener('change', go);
 
 applyTheme(state.settings);
+listen(app);
+onEdited(() => { if (state.view === 'search') runSearch(); });
+onShowDay((k) => { state.view = 'day'; setDate(k); go(); });
+// iOS can leave the page nudged up after the keyboard closes.
+addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input, textarea, select')) scrollTo(0, 0); }, 50));
 let lastError, queued = false;
 subscribe(() => {
   if (state.error && state.error !== lastError) toast(`Couldn't update from Google. ${state.error}`);

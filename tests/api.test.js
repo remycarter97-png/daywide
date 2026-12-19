@@ -11,7 +11,7 @@ const SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googl
 async function signIn(expires_in = 3600, scope = SCOPE) {
   const r1 = res(); (await load('auth/login'))(req('GET', '/api/auth/login'), r1);
   const to = new URL(r1.h.Location);
-  global.fetch = async () => reply({ access_token: 'a1', refresh_token: 'r1', expires_in, scope });
+  global.fetch = async () => reply({ access_token: 'a1', refresh_token: 'refresh-token-marker', expires_in, scope });
   const r2 = res(); await (await load('auth/callback'))(req('GET', `/api/auth/callback?code=c&state=${to.searchParams.get('state')}`, { headers: { cookie: jar(r1) } }), r2);
   return { to, r1, r2, cookie: jar(r2) };
 }
@@ -22,7 +22,7 @@ test('sign-in round trip', async () => {
   assert.equal(r2.h.Location, '/');
   const session = r2.h['Set-Cookie'].find((c) => c.startsWith('__Host-dw='));
   assert.match(session, /HttpOnly; Secure; SameSite=Lax/);
-  assert.doesNotMatch(session, /r1/);
+  assert.doesNotMatch(session, /refresh-token-marker/);
 });
 test('wrong state and missing permissions are refused', async () => {
   const { r1 } = await signIn(); const r = res();
@@ -58,4 +58,11 @@ test('writes need the app header and only send known fields', async () => {
   r = res(); await ev(req('PATCH', '/api/events?cal=a%2Fb&id=x%2Fy&notify=1', { headers: { cookie, 'x-daywide': '1' }, body: { summary: 'T', attendees: [] } }), r);
   assert.equal(sent.body, '{"summary":"T"}'); assert.match(sent.u, /calendars\/a%2Fb\/events\/x%2Fy\?sendUpdates=all/);
   r = res(); await ev(req('DELETE', '/api/events?cal=me&id=1', { headers: { cookie, 'x-daywide': '1' } }), r); assert.equal(r.statusCode, 200);
+});
+test('search asks one calendar for one page and says when there is more', async () => {
+  const { cookie } = await signIn(); let asked;
+  global.fetch = async (u) => { asked = new URL(u); return reply({ items: [{ id: '1', start: { date: '2026-12-01' }, end: { date: '2026-12-02' } }, { id: '2', status: 'cancelled' }], nextPageToken: 'x' }); };
+  const r = res(); await (await load('events'))(req('GET', '/api/events?from=2026-12-01T05:00:00.000Z&to=2027-01-01T05:00:00.000Z&cal=a&find=book%20club', { headers: { cookie } }), r);
+  assert.equal(asked.searchParams.get('q'), 'book club');
+  assert.deepEqual([r.body.events.length, r.body.events[0].cal, r.body.more], [1, 'a', true]);
 });

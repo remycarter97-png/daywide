@@ -8,6 +8,14 @@ const notify = (q) => `sendUpdates=${q.get('notify') === '1' ? 'all' : 'none'}`;
 const EDITABLE = ['summary', 'description', 'location', 'start', 'end', 'recurrence'];
 const pick = (b) => Object.fromEntries(EDITABLE.filter((k) => b && k in b).map((k) => [k, b[k]]));
 
+// One page is plenty for a search, and keeps the reply small.
+async function find(token, cal, from, to, text) {
+  const p = new URLSearchParams({ singleEvents: 'true', orderBy: 'startTime', maxResults: '1000', timeMin: from, timeMax: to, fields: FIELDS });
+  if (text) p.set('q', text);
+  const d = await google(token, `${base(cal)}?${p}`);
+  return { events: (d.items || []).filter((e) => e.status !== 'cancelled' && e.start).map((e) => ({ ...e, cal })), more: !!d.nextPageToken };
+}
+
 async function list(token, cal, from, to) {
   const items = [];
   let page = '';
@@ -28,6 +36,7 @@ export default handler({
     if (q.get('id')) return google(token, `${base(need(q, 'cal'))}/${encodeURIComponent(q.get('id'))}`);
     const from = need(q, 'from'), to = need(q, 'to'), cals = q.getAll('cal').slice(0, 60);
     if (!ISO.test(from) || !ISO.test(to)) throw new HttpError(400, 'bad_request');
+    if (q.has('find')) return find(token, need(q, 'cal'), from, to, q.get('find').slice(0, 300));
     const results = await Promise.allSettled(cals.map((c) => list(token, c, from, to)));
     const events = [], failed = [];
     results.forEach((r, i) => (r.status === 'fulfilled' ? events.push(...r.value.map((e) => ({ ...e, cal: cals[i] }))) : failed.push(cals[i])));

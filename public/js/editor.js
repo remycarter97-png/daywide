@@ -3,7 +3,8 @@ import { canGoUnder, isUnder, screenInfo, stopUnder, tryUnder } from './duo.js';
 import { icon } from './icons.js';
 import { VERSION, api, deleteEvent, findEvent, saveEvent, saveSettings, setTrip, signOut, state, refreshWeather, changed, tripAround, trips } from './store.js';
 import { THEMES, applyTheme } from './themes.js';
-import { esc, when } from './views.js';
+import { findResult } from './search.js';
+import { esc, plain, when } from './views.js';
 import { findPlace, herePlace } from './weather.js';
 
 const sheet = document.getElementById('sheet'), $ = (s) => sheet.querySelector(s);
@@ -18,10 +19,9 @@ export const closeSheet = () => sheet.open && sheet.close();
 sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.closest('[data-close]')) closeSheet(); });
 const head = (title) => `<header class="s-head"><h2 id="sheet-title">${title}</h2><button type="button" class="ib" data-close aria-label="Close">${icon.close}</button></header>`;
 
-// Google sometimes stores notes as HTML. Read it as plain text, never as markup.
-const plain = (s = '') => (/<[a-z/]/i.test(s)
-  ? new DOMParser().parseFromString(s.replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, '\n'), 'text/html').body.textContent.trim() : s);
 const https = (u) => (/^https:\/\//.test(u || '') ? esc(u) : '');
+let showDay = () => {};
+export const onShowDay = (fn) => { showDay = fn; };
 const visible = () => [D.addDays(D.monthStart(state.date), -7), D.addDays(D.addMonths(D.monthStart(state.date), 1), 7)];
 
 async function run(button, label, work) {
@@ -34,7 +34,7 @@ async function run(button, label, work) {
 }
 
 export function openEvent(uid) {
-  const e = findEvent(uid);
+  const searching = state.view === 'search', e = (searching && findResult(uid)) || findEvent(uid);
   if (!e) return;
   const r = e.raw, guests = (r.attendees || []).filter((a) => !a.resource), people = { accepted: 'Going', declined: 'Not going', tentative: 'Maybe' };
   const day = e.first === e.last ? D.fmt(e.first, { weekday: 'long', month: 'long', day: 'numeric' }) : D.spanLabel(e.first, e.last);
@@ -48,7 +48,8 @@ export function openEvent(uid) {
       <dt>Calendar</dt><dd>${[e.cal, ...e.also].map((c) => `<div><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</div>`).join('')}</dd></dl>
     <p class="err" role="alert"></p>
     <div class="actions">${e.canEdit ? '<button class="btn main" data-do="edit">Edit</button><button class="btn" data-do="delete">Delete</button>' : '<p class="hint">You can only view this event.</p>'}
-      ${https(r.htmlLink) ? `<a class="btn" href="${https(r.htmlLink)}" target="_blank" rel="noopener">Open in Google</a>` : ''}</div>`);
+      ${searching ? `<button class="btn" data-close data-day="${e.first}">Show on calendar</button>` : ''}${https(r.htmlLink) ? `<a class="btn" href="${https(r.htmlLink)}" target="_blank" rel="noopener">Open in Google</a>` : ''}</div>`);
+  if (searching) $('[data-day]').onclick = () => showDay(e.first);
   if (!e.canEdit) return;
   $('[data-do=edit]').onclick = () => editEvent({ e });
   $('[data-do=delete]').onclick = () => confirmDelete(e, guests.length > 0);
@@ -65,7 +66,7 @@ function confirmDelete(e, guests) {
   sheet.querySelectorAll('[data-id]').forEach((b) => {
     b.onclick = async () => {
       const [from, to] = visible();
-      if (await run(b, 'Deleting', () => deleteEvent({ cal: e.raw.cal, id: b.dataset.id, notify: $('[name=notify]')?.checked, from, to }))) { closeSheet(); toast('Event deleted'); }
+      if (await run(b, 'Deleting', () => deleteEvent({ cal: e.raw.cal, id: b.dataset.id, notify: $('[name=notify]')?.checked, from, to, also: e.first }))) { closeSheet(); toast('Event deleted'); }
     };
   });
 }
@@ -128,7 +129,7 @@ export function editEvent({ e, day = state.date, hm }) {
       if (wholeSeries && timesChanged) Object.assign(body, await shiftSeries(cal, series, v, { d1, d2, t1, t2, allDay }));
       if (!e) { state.date = d1; }
       const [from, to] = visible();
-      await saveEvent({ cal, id: wholeSeries ? series : e?.raw.id, body, notify: f.notify?.checked, from, to });
+      await saveEvent({ cal, id: wholeSeries ? series : e?.raw.id, body, notify: f.notify?.checked, from, to, also: e?.first });
     });
     if (ok) { closeSheet(); toast(e ? 'Changes saved' : 'Event added'); }
   };

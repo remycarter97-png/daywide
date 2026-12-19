@@ -15,6 +15,7 @@ export const icon = {
   blocks: svg('<path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 8v8"/>'),
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
   moon: svg('<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z"/>'),
+  search: svg('<circle cx="11" cy="11" r="6.2"/><path d="m15.7 15.7 4.3 4.3"/>'),
   pin: svg('<path d="M12 21s6.5-5.6 6.5-11a6.5 6.5 0 0 0-13 0c0 5.4 6.5 11 6.5 11Z"/><circle cx="12" cy="10" r="2.2"/>'),
   down: svg('<path d="m6 9.5 6 6 6-6"/>'),
   partly: svg('<path d="M9 5.2A4 4 0 0 1 15.4 8M8 2.5v.8M3.2 7.3H4M4.6 3.9l.6.6"/><path d="M8 19h9a3.5 3.5 0 0 0 .5-6.95A5 5 0 0 0 8 12.6 3.2 3.2 0 0 0 8 19Z"/>'),

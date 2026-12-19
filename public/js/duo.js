@@ -52,7 +52,8 @@ async function narrow() {
 
 let checking = false;
 export async function checkStrip() {
-  if (checking) return;
+  // The keyboard changes the visible size; that isn't folding.
+  if (checking || document.activeElement?.matches('input, textarea, select')) return;
   checking = true;
   try {
     // Folding or unfolding: go back to a normal window, then measure again.
