@@ -8,7 +8,7 @@ const DEFAULTS = {
 };
 const readSettings = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('dw-settings')) }; } catch { return { ...DEFAULTS }; } };
 
-export const VERSION = 6;
+export const VERSION = 7;
 export const state = {
   phase: 'loading', // loading | signedout | unconfigured | ready
   demo: false, view: 'day', date: today(), agendaFrom: today(), agendaDays: 21,
